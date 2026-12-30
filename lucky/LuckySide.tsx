@@ -117,7 +117,7 @@ function WhosOnline({
       <h3>
         Who&apos;s online
         <SharedTooltipTrigger
-          label="Shrink this column (⌘⇧M)"
+          label="Shrink this column (⌘⇧U)"
           render={
             <button
               type="button"
@@ -282,7 +282,7 @@ export function LuckySide(props: LuckySideProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that folds the column on its shortcut
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || !event.shiftKey || event.altKey || event.code !== "KeyM") return;
+      if (event.repeat || !event.shiftKey || event.altKey || event.code !== "KeyU") return;
       if (event.metaKey === event.ctrlKey) return;
       event.preventDefault();
       event.stopPropagation();
@@ -300,7 +300,7 @@ export function LuckySide(props: LuckySideProps) {
     <aside aria-label="Who's online" className="lucky-side" data-folded={folded ? "" : undefined}>
       <SharedTooltipTrigger
         side="left"
-        label="Show this column (⌘⇧M)"
+        label="Show this column (⌘⇧U)"
         render={
           <button
             type="button"
