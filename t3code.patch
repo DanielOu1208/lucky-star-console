@@ -1,0 +1,933 @@
+diff --git a/apps/web/index.html b/apps/web/index.html
+index 1a4a0e5f78..adbb678654 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -728,6 +728,14 @@
+         white-space: nowrap;
+       }
+     </style>
++    <style>
++      /* The fansite is always light, whichever theme is saved. */
++      body,
++      #boot-shell {
++        background: #fff0f7 !important;
++        color: #3a2036 !important;
++      }
++    </style>
+     <script>
+       // Desktop's preload injects branding before page scripts. Titling before the <title> below
+       // parses keeps Electron from reporting the web build's channel to the window first.
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index 2ba9a7b424..2152ab762b 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -13,6 +13,8 @@ import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/re
+ import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+ import { isCommandPaletteOpen } from "../commandPaletteBus";
+ import { isElectron } from "../env";
++import { LUCKY_CONSOLE } from "../lucky/console";
++import { LuckyBanner } from "../lucky/LuckyBanner";
+ import {
+   releaseThreadUndoShortcut,
+   threadUndoClaimsShortcut,
+@@ -489,6 +491,7 @@ export function AppSidebarLayout({
+         storageKey="chat_thread_sidebar_open"
+         style={sidebarProviderStyle}
+       >
++        {LUCKY_CONSOLE ? <LuckyBanner /> : null}
+         {showSidebar ? (
+           <>
+             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index c2dc3f3c38..22496ea7e3 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -2,6 +2,15 @@ import {
+   composerRequiresModifier,
+   composerShortcutEmpty,
+ } from "@t3tools/client-runtime/composer-shortcut-context";
++import { LuckyAlertBanner } from "../lucky/LuckyAlertBanner";
++import { LuckySide } from "../lucky/LuckySide";
++import { LuckyStagePublisher } from "../lucky/LuckyStagePublisher";
++import {
++  countChangedFiles,
++  luckyAgentState,
++  luckyPullRequest,
++  runDurationMs,
++} from "../lucky/luckyThreadData";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
+@@ -3059,6 +3068,13 @@ export default function ChatView(props: ChatViewProps) {
+             : {}),
+           ...(originLink.open === undefined ? {} : { open: openOriginStable }),
+         };
++  const luckyAgent = luckyAgentState({
++    approval: activePendingApproval !== null,
++    input: activePendingUserInput !== null || activeThreadShell?.hasPendingUserInput === true,
++    working: isWorking,
++    failed: timelineThreadError != null,
++    runStatus: activeActivityRun?.status ?? null,
++  });
+   const activeThreadHasCompactableConversation = hasCompactableConversation({
+     visibleTurnItems: serverConversationRows,
+     hasMoreHistory: serverThreadHistory.hasMoreHistory,
+@@ -4208,6 +4224,9 @@ export default function ChatView(props: ChatViewProps) {
+             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+           } as CSSProperties
+         }
++        data-lucky-console
++        data-embedded={embedded ? "" : undefined}
++        data-panel-open={rightPanelOpen ? "" : undefined}
+         inert={rightPanelMaximized}
+         onMouseUp={preventMiddleClickPasteOutsideEditable}
+       >
+@@ -4234,6 +4253,7 @@ export default function ChatView(props: ChatViewProps) {
+                 className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+               />
+             ) : null}
++            <LuckyAlertBanner currentThreadKey={activeThreadKey} />
+             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+             <ChatHeader
+@@ -4907,6 +4927,42 @@ export default function ChatView(props: ChatViewProps) {
+             )}
+           </ThreadFindCanvas>
+         </div>
++        {embedded ? null : (
++          <LuckyStagePublisher
++            threadRef={isServerThread ? routeThreadDetailRef : null}
++            agent={luckyAgent}
++            workStartedAt={isWorking ? activeWorkStartedAt : null}
++            waitingSince={
++              activePendingApproval?.createdAt ?? activePendingUserInput?.createdAt ?? null
++            }
++            lastRunMs={runDurationMs(activeActivityRun)}
++            place={[activeProject?.title, activeThreadBranch, activeEnvironment?.label]
++              .filter(Boolean)
++              .join(" / ")}
++            hasProject={activeProject !== null}
++            terminalOpen={terminalUiState.terminalOpen}
++            toggleTerminal={toggleTerminalVisibilityStable}
++          />
++        )}
++        {embedded ? null : (
++          <LuckySide
++            environmentId={detailsEnvironmentId}
++            threadRef={isServerThread ? routeThreadDetailRef : null}
++            runId={activeActivityRun?.runId ?? null}
++            host={activeEnvironment?.label ?? null}
++            changedFiles={countChangedFiles(turnDiffSummaries)}
++            pullRequest={luckyPullRequest(visiblePullRequests)}
++            agent={luckyAgent}
++            plan={detailsTaskList}
++            background={pendingBackgroundTasks}
++            contextWindow={activeContextWindow}
++            providerInstanceId={activeProviderInstanceId}
++            model={activeUsageModel}
++            sources={serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES}
++            cwd={gitCwd}
++            crowded={rightPanelOpen}
++          />
++        )}
+ 
+         {embedded ? null : (
+           <ChatTerminalDrawers
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 51e109708f..cfec406683 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -1,4 +1,7 @@
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
++import { LUCKY_CONSOLE } from "../lucky/console";
++import { LuckyWebRing } from "../lucky/LuckyWebRing";
++import { useLuckyThreadNumbers } from "../lucky/luckyThreadNumbers";
+ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+ import { attachSidebarTree } from "../lib/sidebarTree";
+@@ -563,7 +566,9 @@ function useSidebarThreads(input: {
+   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
+   // Folders already separate the work, so boring mode has no Working shelf.
+   const workingShelfEnabled =
+-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
++    // The console keeps running threads in the list, where their label shows the state.
++    useClientSettings((s) => s.sidebarWorkingShelfEnabled && !LUCKY_CONSOLE) &&
++    folderGroups === null;
+   const inboxReturnsVersion = useSyncExternalStore(
+     inboxReturns.subscribe,
+     inboxReturns.getSnapshot,
+@@ -1696,6 +1701,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
+   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
+ 
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed row order to the chat column, which numbers threads the same way
++  useEffect(() => {
++    useLuckyThreadNumbers.getState().publish(orderedRowKeys);
++  });
++
+   const jumpLabelByKey = (() => {
+     const mapping = new Map<string, string>();
+     for (const [index, rowKey] of orderedRowKeys.entries()) {
+@@ -4068,7 +4078,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                         scopeThreadRef(thread.environmentId, thread.id),
+                       );
+                       const isCard =
+-                        section === "active" || section === "pinned" || section === "working";
++                        !LUCKY_CONSOLE &&
++                        (section === "active" || section === "pinned" || section === "working");
+                       const outline = outlines.get(threadKey);
+                       const rowVariant = outline
+                         ? "outline"
+@@ -4507,6 +4518,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           ) : null}
+         </SidebarGroup>
+       </SidebarContent>
++      {LUCKY_CONSOLE ? (
++        <LuckyWebRing
++          order={orderedRowKeys}
++          current={routeRowKey}
++          onGo={(rowKey) => {
++            const draftId = draftIdByRowKey.get(rowKey);
++            const thread = threadByKey.get(rowKey);
++            if (draftId !== undefined) navigateToDraft(draftId);
++            else if (thread) navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
++          }}
++        />
++      ) : null}
+       <SidebarChromeFooter isElectron={isElectron} />
+     </SidebarFolderDrop>
+   );
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 4f2ecd0084..be50b6701f 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -1,3 +1,4 @@
++import { LUCKY_CONSOLE } from "../../lucky/console";
+ import { copySnapshot } from "./copySnapshot";
+ import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
+ import { voiceMessageDuration } from "@t3tools/shared/speech";
+@@ -3491,12 +3492,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   );
+   const restingHiddenBlockCount = showInlineRestingControls
+     ? restingControlsHiddenBlockCount
+-    : composerControlsCollapsed
++    : composerControlsCollapsed || LUCKY_CONSOLE
+       ? 0
+       : expandedControlsHiddenBlockCount;
+   const iconOnlyBlockCount = showInlineRestingControls
+     ? restingControlsIconOnlyBlockCount
+-    : composerControlsCollapsed
++    : composerControlsCollapsed || LUCKY_CONSOLE
+       ? 0
+       : expandedControlsIconOnlyBlockCount;
+   const composerControls = (
+diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
+index 4eb5246d52..da29b26446 100644
+--- a/apps/web/src/components/chat/ComposerControlsBar.tsx
++++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
+@@ -1,3 +1,4 @@
++import { LUCKY_CONSOLE } from "../../lucky/console";
+ import type { ChatComposerProps } from "./ChatComposer";
+ import type { PromptUltrathink } from "./TraitsPicker";
+ import type { ProviderInstanceEntry } from "../../providerInstances";
+@@ -140,7 +141,7 @@ export function ComposerControlsBar(props: {
+     overflowShowsPermissions,
+     pickerOwnsModeShortcut,
+   } = resolveComposerControlsOwnership({
+-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
++    matchesDefault: !LUCKY_CONSOLE && (accessMatchesDefault || props.permissionsShownInStrip),
+     collapsed: composerControlsCollapsed,
+     measuredHiddenBlockCount,
+   });
+diff --git a/apps/web/src/components/chat/ComposerPendingApprovalActions.tsx b/apps/web/src/components/chat/ComposerPendingApprovalActions.tsx
+index b45d0f839c..678cc302e4 100644
+--- a/apps/web/src/components/chat/ComposerPendingApprovalActions.tsx
++++ b/apps/web/src/components/chat/ComposerPendingApprovalActions.tsx
+@@ -1,4 +1,5 @@
+ import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
++import { LuckyApprovalKeys } from "../../lucky/LuckyApproval";
+ import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+ import type {
+   ProviderApprovalDecision,
+@@ -22,6 +23,8 @@ interface ComposerPendingApprovalActionsProps {
+   canRespond: boolean;
+   disabled?: boolean;
+   options?: ReadonlyArray<ProviderApprovalOption> | undefined;
++  /** Show the main answers as the console's large keys. */
++  large?: boolean;
+   onRespondToApproval: (
+     requestId: RuntimeRequestId,
+     decision: ProviderApprovalDecision,
+@@ -52,6 +55,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
+   disabled = false,
+   options: providerOptions,
+   onRespondToApproval,
++  large = false,
+ }: ComposerPendingApprovalActionsProps) {
+   const gt = useGT();
+   const m = useMessages();
+@@ -67,12 +71,21 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
+     (option) =>
+       option.decision !== "decline" &&
+       option.decision !== "accept" &&
++      (!large || option.decision !== "acceptForSession") &&
+       (option.scope !== "project" || canRememberApproval),
+   );
+ 
+   return (
+     <>
+-      {primaryOptions.map((option) => {
++      {large ? (
++        <LuckyApprovalKeys
++          requestId={requestId}
++          options={options}
++          disabled={disabled || isResponding || !canRespond}
++          onRespond={onRespondToApproval}
++        />
++      ) : null}
++      {(large ? [] : primaryOptions).map((option) => {
+         const buttonProps = {
+           disabled: disabled || isResponding || !canRespond,
+           "aria-description": option.warning,
+diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+index 59efaba6c3..ea393ec2dd 100644
+--- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
++++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+@@ -8,6 +8,8 @@ import {
+   type ReactNode,
+   type Ref,
+ } from "react";
++import { LUCKY_CONSOLE } from "../../lucky/console";
++import { LuckyButtonLabel } from "../../lucky/LuckyButtonLabel";
+ import { msg, useGT, useMessages } from "gt-react";
+ import {
+   CheckIcon,
+@@ -188,6 +190,7 @@ function StopGenerationButton({
+             insidePendingAction ? "size-8 sm:size-7" : "size-8 sm:h-8 sm:w-8",
+           )}
+           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
++          data-lucky-key="stop"
+           disabled={!canOperateThread || isStopDisabled}
+           onClick={onStop}
+           aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
+@@ -201,6 +204,7 @@ function StopGenerationButton({
+             : gt({ context: "verb, stops the running agent" })`Interrupt`
+       }
+     >
++      <LuckyButtonLabel word="Stop" />
+       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+         <rect x="2" y="2" width="8" height="8" rx="1.5" />
+       </svg>
+@@ -373,7 +377,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+   const withStopButton = (action: ReactNode) => (
+     <>
+       {action}
+-      {stopPhase === "pending" || stopPhase === "timedOut"
++      {stopPhase === "pending" || stopPhase === "timedOut" || (LUCKY_CONSOLE && canInterrupt)
+         ? renderStopGenerationButton(false)
+         : null}
+     </>
+@@ -508,6 +512,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+   const sendButton = (
+     <button
+       type={showResume ? "button" : "submit"}
++      data-lucky-key="send"
+       className={cn(
+         "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
+         stageBackdropVariant
+@@ -542,6 +547,19 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+           <StageBackdropButtonArt variant={stageBackdropVariant} />
+         </span>
+       ) : null}
++      <LuckyButtonLabel
++        word={
++          showResume
++            ? "Resume"
++            : isEditingQueuedMessage
++              ? "Update"
++              : isRunning
++                ? isQueuing
++                  ? "Queue"
++                  : "Steer"
++                : "Send"
++        }
++      />
+       {isBusyOrHeld ? (
+         <Spinner size="sm" aria-hidden="true" />
+       ) : showResume ? (
+diff --git a/apps/web/src/components/chat/MessagesTimeline.logic.ts b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+index cd148954a7..256a4da33f 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.logic.ts
++++ b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+@@ -98,6 +98,7 @@ import {
+   formatSearchToolLabel,
+ } from "@t3tools/shared/toolActivityCopy";
+ import { isHostPath } from "@t3tools/shared/path";
++import { luckyFoldedSteps } from "../../lucky/luckyStepLines";
+ 
+ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
+   if (entry.kind === "message") {
+@@ -574,6 +575,8 @@ const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
+ export type MessagesTimelineRow = MessagesTimelineRowContent & {
+   readonly continuesWorkLog?: boolean;
+   readonly historyEndOrdinal?: number | undefined;
++  /** The steps a folded row stands for, which the LUCKY console names in the row itself. */
++  readonly luckyEntries?: ReadonlyArray<WorkLogEntry>;
+ };
+ 
+ export function timelineRowHistoryEndOrdinal(row: MessagesTimelineRow): number | undefined {
+@@ -2443,6 +2446,12 @@ export function deriveMessagesTimelineRows(
+         label: turnFold.label,
+         agents: agentsByRun.get(turnFold.runId),
+         expanded,
++        ...luckyFoldedSteps(
++          [...turnFold.hiddenEntryIds].flatMap((id) => {
++            const hidden = timelineEntryById.get(id);
++            return hidden?.kind === "work" ? [hidden.entry] : [];
++          }),
++        ),
+       });
+     }
+ 
+@@ -2708,6 +2717,7 @@ export function deriveMessagesTimelineRows(
+             hasFailure:
+               latestToolEntry !== undefined &&
+               workEntryDisplayIndicatesToolFailure(latestToolEntry),
++            ...luckyFoldedSteps(visibleGroupedEntries),
+           });
+           if (expanded) {
+             nextRows.push(
+@@ -2971,6 +2981,7 @@ export function deriveMessagesTimelineRows(
+         createdAt: input.activeTurnStartedAt ?? null,
+         groupId,
+         expanded,
++        ...luckyFoldedSteps(groupedEntries),
+       });
+       if (expanded) {
+         nextRows.push(expandedWorkGroupRow(groupId, failedGroupAnchor.createdAt, groupedEntries));
+@@ -3355,6 +3366,8 @@ export function computeStableMessagesTimelineRows(
+   return anyChanged ? { byId: rebuiltIndex ?? previous.byId, result } : previous;
+ }
+ 
++const NO_ENTRIES: ReadonlyArray<WorkLogEntry> = [];
++
+ // Reused entries keep their references; only redecoded or rebuilt entries need deep equality.
+ function sameWorkEntries(a: ReadonlyArray<WorkLogEntry>, b: ReadonlyArray<WorkLogEntry>): boolean {
+   if (a.length === b.length && a.every((entry, index) => entry === b[index])) return true;
+@@ -3363,6 +3376,7 @@ function sameWorkEntries(a: ReadonlyArray<WorkLogEntry>, b: ReadonlyArray<WorkLo
+ 
+ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
+   if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
++  if (!sameWorkEntries(a.luckyEntries ?? NO_ENTRIES, b.luckyEntries ?? NO_ENTRIES)) return false;
+ 
+   switch (a.kind) {
+     case "working":
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 8d2ee4c089..8e433e754b 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -24,6 +24,9 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
+ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
+ import { MarkdownFindContext } from "./markdownFindContext";
+ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
++import { hasLuckySteps } from "../../lucky/luckyStepLines";
++import { LuckyPost } from "../../lucky/LuckyPost";
++import { LuckyStepGroup } from "../../lucky/LuckyStepGroup";
+ import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+ import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+@@ -2210,9 +2213,15 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
+       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
+       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
+       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
+-      {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
++      {row.kind === "message" && row.message.role === "user" ? (
++        <LuckyPost row={row}>
++          <UserMessageRow row={row} />
++        </LuckyPost>
++      ) : null}
+       {row.kind === "message" && row.message.role === "assistant" ? (
+-        <AssistantTimelineRow row={row} />
++        <LuckyPost row={row}>
++          <AssistantTimelineRow row={row} />
++        </LuckyPost>
+       ) : null}
+       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
+@@ -2389,6 +2398,17 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
+   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
+     ctx.onToggleTurnFold(row.runId),
+   );
++  if (hasLuckySteps(row.luckyEntries) && !loading && !error) {
++    return (
++      <LuckyStepGroup
++        entries={row.luckyEntries}
++        note={row.label}
++        label={row.label}
++        expanded={row.expanded}
++        onToggle={toggle}
++      />
++    );
++  }
+ 
+   return (
+     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
+diff --git a/apps/web/src/components/chat/ThreadDetailsUsage.tsx b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+index 510a3b9860..6d61e81c37 100644
+--- a/apps/web/src/components/chat/ThreadDetailsUsage.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+@@ -442,7 +442,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
+   );
+ }
+ 
+-function limitReading(
++export function limitReading(
+   window: ServerProviderUsageWindow | LimitPoolWindow,
+   now: number,
+   showUsed: boolean,
+diff --git a/apps/web/src/components/chat/ThreadTimeline.tsx b/apps/web/src/components/chat/ThreadTimeline.tsx
+index 33ee22ae33..423f35a039 100644
+--- a/apps/web/src/components/chat/ThreadTimeline.tsx
++++ b/apps/web/src/components/chat/ThreadTimeline.tsx
+@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { type ComponentProps, useLayoutEffect } from "react";
+ import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
+ import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
++import { withoutTerminalTwins } from "../../lucky/luckySteps";
+ import { useThreadNodes, useTimelineVisibleTurnItems } from "../../state/entities";
+ import {
+   peekRememberedThreadTimeline,
+@@ -38,7 +39,7 @@ export function ThreadTimeline({
+   syncing: boolean;
+   detailLoading: boolean;
+ }) {
+-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
++  const visibleTurnItems = withoutTerminalTwins(useTimelineVisibleTurnItems(threadDetailRef));
+   const nodes = useThreadNodes(threadDetailRef);
+   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
+   const serverEntries = useIncrementalTimelineEntries(
+diff --git a/apps/web/src/components/chat/TimelinePendingApprovalRow.tsx b/apps/web/src/components/chat/TimelinePendingApprovalRow.tsx
+index c19e7d46b9..e70124e2dc 100644
+--- a/apps/web/src/components/chat/TimelinePendingApprovalRow.tsx
++++ b/apps/web/src/components/chat/TimelinePendingApprovalRow.tsx
+@@ -4,6 +4,8 @@ import {
+   PUSH_HOOKS_APPROVAL_LABEL,
+   PUSH_HOOKS_APPROVAL_QUESTION,
+ } from "@t3tools/client-runtime/state/thread-requests";
++import { LUCKY_CONSOLE } from "../../lucky/console";
++import { LuckyApprovalHead } from "../../lucky/LuckyApproval";
+ import { msg, T, useMessages, type Msg } from "gt-react";
+ import { ShieldIcon } from "lucide-react";
+ import { memo, use } from "react";
+@@ -45,8 +47,10 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
+       role="group"
+       aria-label={m(label)}
+       data-v2-item-type="approval_request"
+-      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs"
++      data-lucky-approval
++      className="my-1.5 flex min-w-0 flex-col gap-2.5 text-xs"
+     >
++      <LuckyApprovalHead question={m(label)} />
+       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
+         <div className="flex min-w-0 flex-1 items-start gap-2">
+           <ShieldIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+@@ -100,7 +104,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
+       ) : null}
+       {canRespond ? (
+         onRespondToApproval ? (
+-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
++          <div data-lucky-keys className="flex min-w-0 items-stretch gap-3">
+             <ComposerPendingApprovalActions
+               environmentId={activeThreadEnvironmentId}
+               requestId={approval.requestId}
+@@ -108,6 +112,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
+               isResponding={respondingRequestIds.includes(approval.requestId)}
+               canRespond={canRespond}
+               options={approval.options}
++              large={LUCKY_CONSOLE}
+               onRespondToApproval={onRespondToApproval}
+             />
+           </div>
+diff --git a/apps/web/src/components/chat/TimelineWorkEntryRow.tsx b/apps/web/src/components/chat/TimelineWorkEntryRow.tsx
+index 130b149b60..6429603881 100644
+--- a/apps/web/src/components/chat/TimelineWorkEntryRow.tsx
++++ b/apps/web/src/components/chat/TimelineWorkEntryRow.tsx
+@@ -1,4 +1,6 @@
+ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
++import { LuckyToolChip, LuckyToolLabel } from "../../lucky/LuckyToolLabel";
++import { splitToolLabel } from "../../lucky/luckyToolRow";
+ import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
+ import { WorkLogDetails, WorkLogRow } from "./WorkLog";
+ import {
+@@ -708,6 +710,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
+         ? "text-secondary-label"
+         : "text-foreground/80";
+   const threadLabel = isReasoning ? null : threadReadLabel(previewText, workEntry, threadTarget, m);
++  const [onlyPart] = threadNames.parts;
++  const luckyLabel =
++    threadNames.parts.length === 1 && typeof onlyPart === "string"
++      ? splitToolLabel(onlyPart)
++      : null;
+   const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
+     .filter(Boolean)
+     .join(": ");
+@@ -815,6 +822,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
+                 </>
+               ) : threadLabel ? (
+                 <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
++              ) : luckyLabel !== null ? (
++                <LuckyToolLabel {...luckyLabel} />
+               ) : (
+                 threadNames.parts.map((part) =>
+                   typeof part === "string" ? part : threadLink(part),
+@@ -897,6 +906,19 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
+           !toolIconAcceptsTint(entryToolIcon) ? (
+             <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
+           ) : null}
++          {workLogEntryIsToolLike(workEntry) && !isReasoning ? (
++            <LuckyToolChip
++              state={
++                showFailedIndicator
++                  ? "failed"
++                  : workEntry.toolLifecycleStatus === "inProgress"
++                    ? "running"
++                    : "done"
++              }
++              since={workEntry.createdAt}
++              output={item?.type === "command_execution" ? item.output : undefined}
++            />
++          ) : null}
+           {canExpandProjectedItem ? (
+             <span
+               className={cn(
+diff --git a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
+index d3f2bbd0e1..ae4ee7536d 100644
+--- a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
++++ b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
+@@ -1,4 +1,9 @@
+ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
++import { LUCKY_CONSOLE } from "../../lucky/console";
++import { hasLuckySteps } from "../../lucky/luckyStepLines";
++import { LuckyStepGroup } from "../../lucky/LuckyStepGroup";
++import { LuckyToolChip, LuckyToolLabel } from "../../lucky/LuckyToolLabel";
++import { liveCommandLabel, splitToolLabel } from "../../lucky/luckyToolRow";
+ import {
+   type WorkEntryIconName,
+   toolGroupSummaryIconName,
+@@ -542,6 +547,16 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
+   );
+   const { groupId } = row;
+   if (groupId === undefined) return activity;
++  if (hasLuckySteps(row.luckyEntries)) {
++    return (
++      <LuckyStepGroup
++        entries={row.luckyEntries}
++        label={label}
++        expanded={row.expanded === true}
++        onToggle={() => ctx.onToggleWorkGroup(groupId, row.id)}
++      />
++    );
++  }
+   return (
+     <button
+       type="button"
+@@ -563,6 +578,7 @@ function LiveActivityRow({
+   failed = false,
+   active = false,
+   shimmer = false,
++  since,
+ }: {
+   label: ReactNode;
+   /** The direction of a label the agent wrote. */
+@@ -574,6 +590,8 @@ function LiveActivityRow({
+   failed?: boolean;
+   active?: boolean;
+   shimmer?: boolean;
++  /** When the step began, while it runs. */
++  since?: string | undefined;
+ }) {
+   const animated = active && !failed;
+   const showShimmer = animated && shimmer;
+@@ -591,6 +609,7 @@ function LiveActivityRow({
+         failed={failed}
+         announceFailure={failed}
+         active={animated && !shimmer}
++        since={since}
+       />
+       {showShimmer ? (
+         <ActivityShimmerOverlay>
+@@ -618,6 +637,7 @@ function LiveActivityContent({
+   announceFailure = false,
+   active = false,
+   highlighted = false,
++  since,
+ }: {
+   label: ReactNode;
+   dir?: TextDirection | undefined;
+@@ -628,10 +648,12 @@ function LiveActivityContent({
+   announceFailure?: boolean;
+   active?: boolean;
+   highlighted?: boolean;
++  since?: string | undefined;
+ }) {
+   const gt = useGT();
+   const showTrailingFailureMark =
+     failed && iconName !== undefined && !toolIconAcceptsTint(toolIcon);
++  const luckyLabel = typeof label === "string" ? splitToolLabel(label) : null;
+ 
+   return (
+     <WorkLogRow
+@@ -671,14 +693,20 @@ function LiveActivityContent({
+           )}
+           dir={dir}
+         >
+-          {label}
+-          {active ? (
++          {luckyLabel === null ? label : <LuckyToolLabel {...luckyLabel} />}
++          {active && luckyLabel === null ? (
+             <ActivityShimmerOverlay className="truncate">{label}</ActivityShimmerOverlay>
+           ) : null}
+         </span>
+       }
+       trailing={
+-        showTrailingFailureMark ? (
++        luckyLabel !== null ? (
++          <LuckyToolChip
++            state={failed ? "failed" : since === undefined ? "done" : "running"}
++            since={since ?? ""}
++            output={undefined}
++          />
++        ) : showTrailingFailureMark ? (
+           <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
+         ) : null
+       }
+@@ -700,7 +728,9 @@ export function LiveWorkEntryTimelineRow({
+     ctx.activeThreadEnvironmentId,
+     ctx.threadRef !== null,
+   );
+-  const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
++  const label =
++    liveCommandLabel(row.entry) ??
++    liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
+   const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
+ 
+   const item = row.entry.projectedItem?.item;
+@@ -713,6 +743,17 @@ export function LiveWorkEntryTimelineRow({
+     row.thought && !row.expanded
+       ? liveThoughtLine(row.thought.detail ?? "", sliceThoughtPreviewSource)
+       : "";
++  if (LUCKY_CONSOLE) {
++    return (
++      <LuckyStepGroup
++        entries={row.groupedEntries}
++        phase={ctx.pendingApprovals.size === 0 ? "live" : "held"}
++        label={threadLabel?.text ?? label}
++        expanded={row.expanded}
++        onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
++      />
++    );
++  }
+   const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought;
+   const thoughtPreview =
+     !thoughtIsStatus && row.entry.itemType === "reasoning"
+@@ -791,6 +832,7 @@ export function LiveWorkEntryTimelineRow({
+         toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
+         failed={failed}
+         active={row.active}
++        since={row.entry.toolLifecycleStatus === "inProgress" ? row.entry.createdAt : undefined}
+       />
+     </button>
+   );
+@@ -803,6 +845,16 @@ export function WorkGroupToggleTimelineRow({
+ }) {
+   const ctx = use(TimelineRowCtx);
+   const serverIcon = useMcpServerIcon(row.toolSourceKey);
++  if (hasLuckySteps(row.luckyEntries)) {
++    return (
++      <LuckyStepGroup
++        entries={row.luckyEntries}
++        label={row.summary}
++        expanded={row.expanded}
++        onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
++      />
++    );
++  }
+   return (
+     <WorkGroupHeader
+       label={row.summary}
+diff --git a/apps/web/src/components/chat/threadDetailsCardLayout.ts b/apps/web/src/components/chat/threadDetailsCardLayout.ts
+index 2fc2453a4d..8857788152 100644
+--- a/apps/web/src/components/chat/threadDetailsCardLayout.ts
++++ b/apps/web/src/components/chat/threadDetailsCardLayout.ts
+@@ -1,5 +1,6 @@
+ import type { PreviewMiniPlayerFrame } from "../preview/previewMiniPlayerLayout";
+ import { DETAILS_CARD_CLEARANCE } from "./chatCanvasLayout";
++import { LUCKY_CONSOLE } from "../../lucky/console";
+ 
+ export const THREAD_DETAILS_CARD_GAP = 12;
+ 
+@@ -31,6 +32,8 @@ export function resolveThreadDetailsCardLayout({
+   overlapsDetailsCard?: boolean;
+   topInset?: number;
+ }) {
++  // The right column holds the side of the chat, so the details card always opens as a popover.
++  if (LUCKY_CONSOLE) return null;
+   const gap = THREAD_DETAILS_CARD_GAP;
+   const x = container.width - width - gap;
+   // The transition ends are sampled once, so a resize mid-animation can leave them
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index c0100efffe..5b376ae4f5 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1,4 +1,5 @@
+ import { formatModelSlugName } from "@t3tools/shared/model";
++import { LuckyStatusChip, luckyRowTone } from "../../lucky/LuckyThreadStatus";
+ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+@@ -1134,7 +1135,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     isActive: props.isActive,
+     isSelected,
+   });
+-  const isWokeStatus = topStatus?.icon === "woke";
+ 
+   const branchMismatch = resolveLocalCheckoutBranchMismatch({
+     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
+@@ -1965,6 +1965,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                     : "sidebar-row-slim"
+               }
+               aria-busy={isRegeneratingTitle || undefined}
++              data-lucky-row={luckyRowTone(topStatus?.icon)}
++              data-lucky-active={props.isActive ? "" : undefined}
++              data-lucky-section={variantAction}
+               className={cn(
+                 rowSurfaceClassName,
+                 outline && skipOffscreenClassName,
+@@ -2057,18 +2060,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                       <AlarmClockIcon aria-hidden className="size-3" />
+                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
+                     </span>
+-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+-                    // Folder rows have no status line, so the status takes the time slot.
+-                    // Outline rows keep the room for the title and show the icon alone.
+-                    <span
+-                      className={cn(
+-                        "inline-flex items-center gap-1 text-xs font-medium",
+-                        topStatus.className,
+-                      )}
+-                    >
+-                      <TopStatusIcon icon={topStatus.icon} />
+-                      {outline ? null : topStatus.label}
+-                    </span>
++                  ) : topStatus ? (
++                    <LuckyStatusChip icon={topStatus.icon} label={topStatus.label} />
+                   ) : outline ? null : (
+                     <span className="text-xs">
+                       <RelativeTimeLabel
+diff --git a/apps/web/src/components/threadSidebarWidth.ts b/apps/web/src/components/threadSidebarWidth.ts
+index cd4e6a1c35..54d15916d1 100644
+--- a/apps/web/src/components/threadSidebarWidth.ts
++++ b/apps/web/src/components/threadSidebarWidth.ts
+@@ -1,5 +1,5 @@
+ export const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "chat_thread_sidebar_width";
+-const THREAD_SIDEBAR_DEFAULT_WIDTH = 16 * 16;
++const THREAD_SIDEBAR_DEFAULT_WIDTH = 18 * 16;
+ const THREAD_SIDEBAR_MIN_WIDTH_REM = 13;
+ const THREAD_SIDEBAR_MIN_WIDTH = THREAD_SIDEBAR_MIN_WIDTH_REM * 16;
+ export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
+diff --git a/apps/web/src/hooks/useTheme.ts b/apps/web/src/hooks/useTheme.ts
+index 42b1c53ab6..e5c1ce88a2 100644
+--- a/apps/web/src/hooks/useTheme.ts
++++ b/apps/web/src/hooks/useTheme.ts
+@@ -1,4 +1,5 @@
+ import * as Function from "effect/Function";
++import { LUCKY_CONSOLE } from "../lucky/console";
+ import type { DesktopBridge } from "@t3tools/contracts/ipc";
+ import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
+ import * as Schema from "effect/Schema";
+@@ -40,6 +41,14 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
+ 
+ const STORAGE_KEY = "t3code:theme";
+ const MEDIA_QUERY = "(prefers-color-scheme: dark)";
++const LUCKY_THEME_SNAPSHOT: ThemeSnapshot = {
++  theme: "light",
++  resolvedTheme: "light",
++  systemDark: false,
++  followSystem: false,
++  appearanceMode: "light",
++  themeHalves: null,
++};
+ const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
+   theme: "system",
+   resolvedTheme: "light",
+@@ -414,6 +423,8 @@ function readSnapshot({
+   onReadFailure,
+   theme = getStored(onReadFailure),
+ }: { onReadFailure?: () => void; theme?: Theme } = {}): ThemeSnapshot {
++  // The fansite has one look. Saved theme choices stay stored for the bundled frontend.
++  if (LUCKY_CONSOLE) return (lastSnapshot ??= LUCKY_THEME_SNAPSHOT);
+   const appearanceMode = readAppearanceModePreference(theme, onReadFailure);
+   const followSystem = appearanceMode === "system";
+   const systemDark = followSystem ? getSystemDark() : false;
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index 21a4ca668d..ea7e0724c1 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
+ 
+ import "@fontsource-variable/inter";
+ import "./index.css";
++import "./lucky/lucky.css";
+ 
+ import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
+ import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
+diff --git a/apps/web/src/themePalette.ts b/apps/web/src/themePalette.ts
+index 92977d0ab2..d0d635f09c 100644
+--- a/apps/web/src/themePalette.ts
++++ b/apps/web/src/themePalette.ts
+@@ -1,4 +1,6 @@
+ import type { EnvironmentTheme } from "@t3tools/contracts/server";
++import { LUCKY_CONSOLE } from "./lucky/console";
++import { LUCKY_SYNTAX } from "./lucky/luckySyntax";
+ import * as Equal from "effect/Equal";
+ import * as Option from "effect/Option";
+ import * as Schema from "effect/Schema";
+@@ -135,6 +137,7 @@ const themeSyntaxListeners = new Set<() => void>();
+ let appliedThemeSyntax: ThemeDefinition["syntax"];
+ 
+ export function getAppliedThemeSyntax(appearance: ThemeAppearance): ThemeSyntax | undefined {
++  if (LUCKY_CONSOLE) return LUCKY_SYNTAX;
+   return appliedThemeSyntax?.[appearance];
+ }
+ 
+diff --git a/apps/web/src/vite-env.d.ts b/apps/web/src/vite-env.d.ts
+index 7755de0dcd..ee1a953ada 100644
+--- a/apps/web/src/vite-env.d.ts
++++ b/apps/web/src/vite-env.d.ts
+@@ -18,6 +18,7 @@ interface ImportMetaEnv {
+   readonly VITE_RELAY_OTLP_TRACES_TOKEN: string;
+   readonly T3CODE_DESKTOP_UPDATE_REPOSITORY: string;
+   readonly APP_VERSION: string;
++  readonly VITE_LUCKY_OPERATOR?: string;
+ }
+ 
+ interface ImportMeta {
+diff --git a/vite.config.ts b/vite.config.ts
+index af47b26e7c..7db7e0fc66 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -968,6 +968,14 @@ export default defineConfig({
+           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
+         },
+       },
++      {
++        // This skin styles itself from lucky.css, and its fixed labels are artwork.
++        files: ["apps/web/src/lucky/**"],
++        rules: {
++          "shadcn/no-unknown-classes": "off",
++          "t3code/no-untranslated-copy": "off",
++        },
++      },
+     ],
+     options: {
+       reportUnusedDisableDirectives: "error",
